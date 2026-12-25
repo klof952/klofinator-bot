@@ -1,14 +1,18 @@
-import discord
-from discord import app_commands
-import random
-import requests
+from dotenv import load_dotenv
+load_dotenv()
+import asyncio
 import base64
 import io
-import time
 import os
-from flask import Flask
+import random
 import threading
-from datetime import datetime, timedelta
+import time
+from datetime import datetime, timedelta, timezone
+
+import discord
+import requests
+from discord import app_commands
+from flask import Flask
 
 # Настройки бота
 intents = discord.Intents.default()
@@ -22,7 +26,7 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 
 # Память по пользователям
-if not hasattr(client, 'last_messages'):
+if not hasattr(client, "last_messages"):
     client.last_messages = {}
 
 # Эмодзи для случайных реакций
@@ -140,9 +144,8 @@ SYMBOLS = ["😺", "🥛", "🍒", "🍀", "🍪", "🍋", "💩"]
 cooldowns = {}
 
 
-# Функция расчёта времени до сброса (UTC 00:00)
 def get_time_until_reset():
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     reset = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     delta = reset - now
     hours = delta.seconds // 3600
@@ -150,17 +153,14 @@ def get_time_until_reset():
     return hours, minutes
 
 
-# Функция кручения слотов
 def spin():
     return [random.choice(SYMBOLS) for _ in range(3)]
 
 
-# Функция форматирования
 def format_slots(slots):
     return f"[ {slots[0]} | {slots[1]} | {slots[2]} ]"
 
 
-# Функция результата
 def get_result(slots):
     s1, s2, s3 = slots
     if s1 == s2 == s3 == "😺":
@@ -174,7 +174,6 @@ def get_result(slots):
     return "lose"
 
 
-# Функция ранга для дуэли
 def get_rank(slots):
     s1, s2, s3 = slots
     if s1 == s2 == s3 == "😺":
@@ -188,28 +187,77 @@ def get_rank(slots):
     return 2
 
 
-# Функция текста результата
-def get_extra(slots, mention=None):
-    result = get_result(slots)
+def get_extra(result, mention=None):
     if result == "jackpot":
         return "😺джекпот!"
-    elif result == "sasi":
+    if result == "sasi":
         return "саси"
-    elif result == "win":
+    if result == "win":
         return "Фортануло!"
-    elif result == "tuz":
+    if result == "tuz":
         if mention:
             return f"{mention} порвали туз!♠️💔"
         return "Твой туз порван!♠️💔"
-    else:
-        return "Мэээээээ"
+    return "Мэээээээ"
+
+
+def post_json(url, payload, headers=None, timeout=45):
+    resp = requests.post(url, headers=headers or {}, json=payload, timeout=timeout)
+    resp.raise_for_status()
+    return resp.json()
+
+
+async def call_openrouter(messages):
+    def _request():
+        return post_json(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            payload={
+                "model": "google/gemma-4-31b-it:free",
+                "max_tokens": 300,
+                "messages": messages,
+            },
+        )
+
+    return await asyncio.to_thread(_request)
+
+
+async def call_gemini_vision(image_base64, content_type):
+    def _request():
+        return post_json(
+            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={GEMINI_API_KEY}",
+            headers={"Content-Type": "application/json"},
+            payload={
+                "system_instruction": {"parts": [{"text": KLOPH_VISION_PROMPT}]},
+                "contents": [{
+                    "parts": [
+                        {"text": "Опиши эту картинку и выскажи мнение."},
+                        {"inline_data": {"mime_type": content_type, "data": image_base64}},
+                    ]
+                }],
+            },
+        )
+
+    return await asyncio.to_thread(_request)
+
+
+def format_api_error(exc):
+    text = str(exc)
+    if "429" in text:
+        if "free-models-per-day" in text:
+            hours, minutes = get_time_until_reset()
+            return f"Я сегодня устал, приходи через {hours} ч {minutes} мин."
+        return "Погоди, мозги закипели. Повтори ещё раз."
+    return f"Бля, чёт я завис. Ошибка: {text[:200]}"
 
 
 # Кнопка "Продолжить"
 class ContinueView(discord.ui.View):
-    def __init__(self, prompt, history, continues_left):
+    def __init__(self, history, continues_left):
         super().__init__(timeout=300)
-        self.prompt = prompt
         self.history = history
         self.continues_left = continues_left
 
@@ -222,40 +270,20 @@ class ContinueView(discord.ui.View):
         self.clear_items()
         await interaction.response.defer()
 
-        last_answer = self.history[-1]["content"]
+        last_answer = self.history[-1]["content"] if self.history else ""
         last_words = last_answer[-100:] if len(last_answer) > 100 else last_answer
-        self.history.append({"role": "user", "content": f"Продолжи ровно с этого места: «...{last_words}»"})
+        next_history = list(self.history)
+        next_history.append({"role": "user", "content": f"Продолжи ровно с этого места: «...{last_words}»"})
 
-        response = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-                "Content-Type": "application/json"
-            },
-            json={
-                "model": "google/gemma-4-26b-a4b-it:free",
-                "max_tokens": 300,
-                "messages": self.history
-            }
-        )
-
-        data = response.json()
-        if "choices" in data:
+        try:
+            data = await call_openrouter(next_history)
             answer = data["choices"][0]["message"]["content"]
-            self.history.append({"role": "assistant", "content": answer})
-            view = ContinueView(self.prompt, self.history, self.continues_left - 1)
+            next_history.append({"role": "assistant", "content": answer})
+            view = ContinueView(next_history, self.continues_left - 1)
             await interaction.followup.send(answer, view=view)
-        elif "429" in str(data):
-            if "free-models-per-day" in str(data):
-                hours, minutes = get_time_until_reset()
-                view = ContinueView(self.prompt, self.history, self.continues_left)
-                await interaction.followup.send(f"Я сегодня устал, приходи через {hours} ч {minutes} мин.", view=view)
-            else:
-                view = ContinueView(self.prompt, self.history, self.continues_left)
-                await interaction.followup.send("Погоди, мозги закипели. Повтори ещё раз.", view=view)
-        else:
-            view = ContinueView(self.prompt, self.history, self.continues_left)
-            await interaction.followup.send(f"Бля, чёт я завис. Ошибка: {str(data)[:200]}", view=view)
+        except Exception as exc:
+            view = ContinueView(self.history, self.continues_left)
+            await interaction.followup.send(format_api_error(exc), view=view)
 
         await interaction.edit_original_response(view=None)
 
@@ -264,7 +292,7 @@ class ContinueView(discord.ui.View):
 @client.event
 async def on_ready():
     await tree.sync()
-    print(f'{client.user} готов к работе!')
+    print(f"{client.user} готов к работе!")
 
 
 # Обработка сообщений (пинг = Gemma 26B через OpenRouter)
@@ -277,7 +305,7 @@ async def on_message(message):
         emoji = random.choice(REACTION_EMOJIS)
         try:
             await message.add_reaction(emoji)
-        except:
+        except Exception:
             pass
 
     if client.user in message.mentions:
@@ -290,7 +318,7 @@ async def on_message(message):
 
         cooldowns[user_id] = now
 
-        text = message.content.replace(f'<@{client.user.id}>', '').strip()
+        text = message.content.replace(f"<@{client.user.id}>", "").strip()
 
         if not text:
             await message.reply("Ну ты пинганул меня, и чё? Скажи чё-нибудь, я не телепат.")
@@ -308,40 +336,21 @@ async def on_message(message):
         history.append({"role": "user", "content": f"Пользователь {message.author.display_name} спрашивает: {text}"})
 
         async with message.channel.typing():
-            response = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "google/gemma-4-26b-a4b-it:free",
-                    "max_tokens": 300,
-                    "messages": history
-                }
-            )
-
-            data = response.json()
-            if "choices" in data:
+            try:
+                data = await call_openrouter(history)
                 answer = data["choices"][0]["message"]["content"]
                 client.last_messages[user_id] = answer
                 history.append({"role": "assistant", "content": answer})
-                view = ContinueView(KLOPH_PROMPT, history, MAX_CONTINUES)
+                view = ContinueView(history, MAX_CONTINUES)
                 await message.reply(answer, view=view)
-            elif "429" in str(data):
-                if "free-models-per-day" in str(data):
-                    hours, minutes = get_time_until_reset()
-                    await message.reply(f"Я сегодня устал, приходи через {hours} ч {minutes} мин.")
-                else:
-                    await message.reply("Погоди, мозги закипели. Повтори ещё раз.")
-            else:
-                await message.reply(f"Бля, чёт я завис. Ошибка: {str(data)[:200]}")
+            except Exception as exc:
+                await message.reply(format_api_error(exc))
 
 
 # Команда /смотри (картинка = Gemini через Google API)
 @tree.command(name="смотри", description="Показать картинку, Клофинатор посмотрит на неё")
 async def look(interaction: discord.Interaction, картинка: discord.Attachment):
-    if not hasattr(client, 'look_cooldowns'):
+    if not hasattr(client, "look_cooldowns"):
         client.look_cooldowns = {}
     user_id = interaction.user.id
     now = time.time()
@@ -356,25 +365,11 @@ async def look(interaction: discord.Interaction, картинка: discord.Attac
     image_base64 = base64.b64encode(image_bytes).decode("utf-8")
     content_type = картинка.content_type or "image/png"
 
-    response = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={GEMINI_API_KEY}",
-        headers={"Content-Type": "application/json"},
-        json={
-            "system_instruction": {"parts": [{"text": KLOPH_VISION_PROMPT}]},
-            "contents": [{
-                "parts": [
-                    {"text": "Опиши эту картинку и выскажи мнение."},
-                    {"inline_data": {"mime_type": content_type, "data": image_base64}}
-                ]
-            }]
-        }
-    )
-
-    data = response.json()
     try:
+        data = await call_gemini_vision(image_base64, content_type)
         answer = data["candidates"][0]["content"]["parts"][0]["text"]
-    except:
-        answer = f"Бля, не могу разглядеть. Ошибка: {str(data)[:200]}"
+    except Exception as exc:
+        answer = f"Бля, не могу разглядеть. Ошибка: {str(exc)[:200]}"
 
     file = discord.File(io.BytesIO(image_bytes), filename=картинка.filename)
     await interaction.followup.send(answer, file=file)
@@ -385,18 +380,18 @@ async def look(interaction: discord.Interaction, картинка: discord.Attac
 async def slot(interaction: discord.Interaction):
     slots = spin()
     result_line = format_slots(slots)
-    extra = get_extra(slots, interaction.user.mention)
+    res = get_result(slots)
 
-    if get_result(slots) == "jackpot":
+    if res == "jackpot":
         response = f"{result_line}\n😺джекпот ти молодец черт возьми💋"
-    elif get_result(slots) == "sasi":
+    elif res == "sasi":
         response = f"{result_line}\nсаси"
-    elif get_result(slots) == "win":
+    elif res == "win":
         response = f"{result_line}\nФортануло!"
-    elif get_result(slots) == "tuz":
-        response = f"{result_line}\n{extra}"
+    elif res == "tuz":
+        response = f"{result_line}\n{interaction.user.mention} порвали туз!♠️💔"
     else:
-        response = f"{result_line}\n{extra}"
+        response = f"{result_line}\nМэээээээ"
 
     await interaction.response.send_message(response)
 
@@ -420,26 +415,22 @@ class DuelAccept(discord.ui.View):
         slots1 = spin()
         slots2 = spin()
 
+        res1 = get_result(slots1)
+        res2 = get_result(slots2)
+
         rank1 = get_rank(slots1)
         rank2 = get_rank(slots2)
 
         line1 = format_slots(slots1)
         line2 = format_slots(slots2)
 
-        extra1 = get_extra(slots1, self.challenger.mention)
-        extra2 = get_extra(slots2, self.target.mention)
+        extra1 = get_extra(res1, self.challenger.mention)
+        extra2 = get_extra(res2, self.target.mention)
 
         if rank1 > rank2:
-            winner = self.challenger.mention
-            loser = self.target.mention
+            result_text = f"🏆 {self.challenger.mention} побеждает! {self.target.mention} — лох."
         elif rank2 > rank1:
-            winner = self.target.mention
-            loser = self.challenger.mention
-        else:
-            winner = None
-
-        if winner:
-            result_text = f"🏆 {winner} побеждает! {loser} — лох."
+            result_text = f"🏆 {self.target.mention} побеждает! {self.challenger.mention} — лох."
         else:
             result_text = "🤝 Ничья! Оба красавчики (или оба дебилы)."
 
@@ -450,22 +441,25 @@ class DuelAccept(discord.ui.View):
                 f"{self.target.mention}: {line2} → {extra2}\n\n"
                 f"{result_text}"
             ),
-            view=None
+            view=None,
         )
 
     async def on_timeout(self):
         self.clear_items()
         if self.message:
-            await self.message.edit(
-                content=f"⏰ Время вышло! {self.target.mention} — ссыкло и слился с дуэли.",
-                view=None
-            )
+            try:
+                await self.message.edit(
+                    content=f"⏰ Время вышло! {self.target.mention} — ссыкло и слился с дуэли.",
+                    view=None,
+                )
+            except Exception:
+                pass
 
 
 # Команда /дуэль
 @tree.command(name="дуэль", description="Вызвать на дуэль на слотах")
 async def duel(interaction: discord.Interaction, соперник: discord.Member):
-    if not hasattr(client, 'duel_cooldowns'):
+    if not hasattr(client, "duel_cooldowns"):
         client.duel_cooldowns = {}
     user_id = interaction.user.id
     now = time.time()
@@ -482,12 +476,12 @@ async def duel(interaction: discord.Interaction, соперник: discord.Membe
         return
 
     view = DuelAccept(challenger=interaction.user, target=соперник)
-    msg = await interaction.response.send_message(
+    await interaction.response.send_message(
         f"⚔️ {interaction.user.mention} вызывает {соперник.mention} на дуэль!\n"
         f"{соперник.mention}, жми кнопку! 60 секунд.",
-        view=view
+        view=view,
     )
-    view.message = msg
+    view.message = await interaction.original_response()
 
 
 # Команда /linux
@@ -513,15 +507,19 @@ async def what_is(interaction: discord.Interaction):
 # Фиктивный веб-сервер для Render
 app = Flask(__name__)
 
-@app.route('/')
+
+@app.route("/")
 def home():
     return "Клофинатор жив!"
 
-def run_flask():
-    app.run(host='0.0.0.0', port=10000)
 
-threading.Thread(target=run_flask).start()
+def run_flask():
+    app.run(host="0.0.0.0", port=10000)
+
+
+threading.Thread(target=run_flask, daemon=True).start()
 
 
 # Запуск бота
 client.run(DISCORD_TOKEN)
+
