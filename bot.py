@@ -216,7 +216,7 @@ async def call_openrouter(messages):
                 "Content-Type": "application/json",
             },
             payload={
-                "model": "nvidia/nemotron-3.5-lightning:free",
+                "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
                 "max_tokens": 300,
                 "messages": messages,
             },
