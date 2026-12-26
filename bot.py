@@ -518,4 +518,29 @@ async def linux(interaction: discord.Interaction):
 async def what_is(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Я **Клофинатор** — кручу слоты, смотрю картинки, вызываю на дуэли и просто общаюсь за жизнь. "
-        "Пингани меня `@Клофинатор` с любым вопросом — отвеч
+        "Пингани меня `@Клофинатор` с любым вопросом — отвечу.\n\n"
+        "**Шо я умею:**\n"
+        "`/однорукий_вирго` — слот-автомат\n"
+        "`/дуэль @юзер` — дуэль на слотах\n"
+        "`/смотри` — показать картинку, погляжу"
+    )
+
+
+# Фиктивный веб-сервер для Render
+app = Flask(__name__)
+
+
+@app.route("/")
+def home():
+    return "Клофинатор жив!"
+
+
+def run_flask():
+    app.run(host="0.0.0.0", port=10000)
+
+
+threading.Thread(target=run_flask, daemon=True).start()
+
+
+# Запуск бота
+client.run(DISCORD_TOKEN)
