@@ -207,7 +207,7 @@ def post_json(url, payload, headers=None, timeout=45):
     return resp.json()
 
 
-GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 async def call_groq(messages):
