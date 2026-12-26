@@ -29,7 +29,7 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 # Модели
 GROQ_MODEL = "qwen/qwen3.8-27b"
 GROQ_LAST_HEADERS = {}
-GEMINI_MODEL = "gemini-2.0-flash"
+GEMINI_MODEL = "gemini-2.5-flash"
 
 # Память по пользователям
 if not hasattr(client, "last_messages"):
