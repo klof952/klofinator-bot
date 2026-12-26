@@ -518,51 +518,13 @@ async def linux(interaction: discord.Interaction):
 async def what_is(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Я **Клофинатор** — кручу слоты, смотрю картинки, вызываю на дуэли и просто общаюсь за жизнь. "
-        "Пингани меня `@Клофинатор` с любым вопросом — отвечу.
-
-"
-        "**Шо я умею:**
-"
-        "`/однорукий_вирго` — слот-автомат
-"
-        "`/дуэль @юзер` — дуэль на слотах
-"
-        "`/смотри` — показать картинку, погляжу
-"
-        "`/лимит-инфо` — показать лимиты чата и время до сброса запросов"
-    )
-async def what_is(interaction: discord.Interaction):
-    await interaction.response.send_message(
-        "Я **Клофинатор** — кручу слоты, смотрю картинки, вызываю на дуэли и просто общаюсь за жизнь. "
         "Пингани меня `@Клофинатор` с любым вопросом — отвечу.\n\n"
         "**Шо я умею:**\n"
         "`/однорукий_вирго` — слот-автомат\n"
         "`/дуэль @юзер` — дуэль на слотах\n"
-        "`/смотри` — показать картинку, погляжу"
+        "`/смотри` — показать картинку, погляжу\n"
+        "`/лимит-инфо` — показать лимиты чата и время до сброса запросов"
     )
-
-
-
-
-async def get_groq_limits():
-    def _request():
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {GROQ_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": GROQ_MODEL,
-                "messages": [{"role": "user", "content": "hi"}],
-                "max_tokens": 1,
-            },
-            timeout=30,
-        )
-        return resp
-
-    resp = await asyncio.to_thread(_request)
-    return resp.headers
 
 
 @tree.command(name="лимит-инфо", description="Показать лимиты Groq")
