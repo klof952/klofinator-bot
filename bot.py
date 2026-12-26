@@ -30,6 +30,7 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 GROQ_MODEL = "qwen/qwen3.8-27b"
 GROQ_LAST_HEADERS = {}
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_CHAT_MODEL = "gemini-3-flash"
 
 # Память по пользователям
 if not hasattr(client, "last_messages"):
@@ -255,6 +256,40 @@ async def call_groq(messages):
     return resp.json()
 
 
+
+
+async def call_gemini_chat(messages):
+    def _request():
+        # Преобразуем messages в формат Gemini
+        system = None
+        contents = []
+        for m in messages:
+            if m["role"] == "system":
+                system = m["content"]
+            elif m["role"] == "user":
+                contents.append({"role": "user", "parts": [{"text": m["content"]}]})
+            elif m["role"] == "assistant":
+                contents.append({"role": "model", "parts": [{"text": m["content"]}]})
+
+        payload = {"contents": contents}
+        if system:
+            payload["system_instruction"] = {"parts": [{"text": system}]}
+
+        resp = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_CHAT_MODEL}:generateContent?key={GEMINI_API_KEY}",
+            headers={"Content-Type": "application/json"},
+            json=payload,
+            timeout=60,
+        )
+        resp.raise_for_status()
+        return resp
+
+    resp = await asyncio.to_thread(_request)
+    data = resp.json()
+    text = data["candidates"][0]["content"]["parts"][0]["text"]
+    return {"choices": [{"message": {"content": text}}]}
+
+
 async def call_gemini_vision(image_base64, content_type):
     def _request():
         return post_json(
@@ -306,7 +341,7 @@ class ContinueView(discord.ui.View):
         next_history.append({"role": "user", "content": f"Продолжи ровно с этого места: «...{last_words}»"})
 
         try:
-            data = await call_groq(next_history)
+            data = await call_gemini_chat(next_history)
             answer = data["choices"][0]["message"]["content"]
             next_history.append({"role": "assistant", "content": answer})
             view = ContinueView(next_history, self.continues_left - 1)
@@ -367,7 +402,7 @@ async def on_message(message):
 
         async with message.channel.typing():
             try:
-                data = await call_groq(history)
+                data = await call_gemini_chat(history)
                 answer = data["choices"][0]["message"]["content"]
                 client.last_messages[user_id] = answer
                 history.append({"role": "assistant", "content": answer})
