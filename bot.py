@@ -219,7 +219,7 @@ async def call_groq(messages):
                 "Content-Type": "application/json",
             },
             payload={
-                "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+                "model": GROQ_MODEL,
                 "max_tokens": 300,
                 "messages": messages,
             },
