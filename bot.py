@@ -28,6 +28,7 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 
 # Модели
 GROQ_MODEL = "qwen/qwen3.8-27b"
+GROQ_LAST_HEADERS = {}
 GEMINI_MODEL = "gemini-2.0-flash"
 
 # Память по пользователям
@@ -230,21 +231,28 @@ def post_json(url, payload, headers=None, timeout=45):
 
 
 async def call_groq(messages):
+    global GROQ_LAST_HEADERS
+
     def _request():
-        return post_json(
+        resp = requests.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={
                 "Authorization": f"Bearer {GROQ_API_KEY}",
                 "Content-Type": "application/json",
             },
-            payload={
+            json={
                 "model": GROQ_MODEL,
                 "max_tokens": 300,
                 "messages": messages,
             },
+            timeout=45,
         )
+        resp.raise_for_status()
+        return resp
 
-    return await asyncio.to_thread(_request)
+    resp = await asyncio.to_thread(_request)
+    GROQ_LAST_HEADERS = dict(resp.headers)
+    return resp.json()
 
 
 async def call_gemini_vision(image_base64, content_type):
@@ -528,24 +536,7 @@ async def what_is(interaction: discord.Interaction):
 
 
 async def get_groq_limits():
-    def _request():
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {GROQ_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": GROQ_MODEL,
-                "messages": [{"role": "user", "content": "hi"}],
-                "max_tokens": 1,
-            },
-            timeout=30,
-        )
-        return resp
-
-    resp = await asyncio.to_thread(_request)
-    return resp.headers
+    return GROQ_LAST_HEADERS
 
 
 @tree.command(name="лимит-инфо", description="Показать лимиты Groq")
