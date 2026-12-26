@@ -21,7 +21,7 @@ client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
 
 # Ключи
-OPENROUTER_API_KEY = os.environ["OPENROUTER_API_KEY"]
+GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 
@@ -207,12 +207,15 @@ def post_json(url, payload, headers=None, timeout=45):
     return resp.json()
 
 
-async def call_openrouter(messages):
+GROQ_MODEL = "qwen/qwen3.8-27b"
+
+
+async def call_groq(messages):
     def _request():
         return post_json(
-            "https://openrouter.ai/api/v1/chat/completions",
+            "https://api.groq.com/openai/v1/chat/completions",
             headers={
-                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+                "Authorization": f"Bearer {GROQ_API_KEY}",
                 "Content-Type": "application/json",
             },
             payload={
@@ -276,7 +279,7 @@ class ContinueView(discord.ui.View):
         next_history.append({"role": "user", "content": f"Продолжи ровно с этого места: «...{last_words}»"})
 
         try:
-            data = await call_openrouter(next_history)
+            data = await call_groq(next_history)
             answer = data["choices"][0]["message"]["content"]
             next_history.append({"role": "assistant", "content": answer})
             view = ContinueView(next_history, self.continues_left - 1)
@@ -337,7 +340,7 @@ async def on_message(message):
 
         async with message.channel.typing():
             try:
-                data = await call_openrouter(history)
+                data = await call_groq(history)
                 answer = data["choices"][0]["message"]["content"]
                 client.last_messages[user_id] = answer
                 history.append({"role": "assistant", "content": answer})
