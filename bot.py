@@ -527,6 +527,27 @@ async def what_is(interaction: discord.Interaction):
     )
 
 
+async def get_groq_limits():
+    def _request():
+        resp = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": GROQ_MODEL,
+                "messages": [{"role": "user", "content": "hi"}],
+                "max_tokens": 1,
+            },
+            timeout=30,
+        )
+        return resp
+
+    resp = await asyncio.to_thread(_request)
+    return resp.headers
+
+
 @tree.command(name="лимит-инфо", description="Показать лимиты Groq")
 async def limit_info(interaction: discord.Interaction):
     await interaction.response.defer(thinking=True)
