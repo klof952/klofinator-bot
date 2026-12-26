@@ -526,6 +526,57 @@ async def what_is(interaction: discord.Interaction):
     )
 
 
+
+
+async def get_groq_limits():
+    def _request():
+        resp = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": GROQ_MODEL,
+                "messages": [{"role": "user", "content": "hi"}],
+                "max_tokens": 1,
+            },
+            timeout=30,
+        )
+        return resp
+
+    resp = await asyncio.to_thread(_request)
+    return resp.headers
+
+
+@tree.command(name="лимит-инфо", description="Показать лимиты Groq")
+async def limit_info(interaction: discord.Interaction):
+    await interaction.response.defer(thinking=True)
+
+    try:
+        headers = await get_groq_limits()
+    except Exception as exc:
+        await interaction.followup.send(f"Ошибка: {str(exc)[:200]}")
+        return
+
+    def h(name):
+        return headers.get(name, "—")
+
+    embed = discord.Embed(
+        title="📊 Лимиты Groq",
+        color=discord.Color.blue(),
+    )
+    embed.add_field(name="Модель", value=GROQ_MODEL, inline=False)
+    embed.add_field(name="Запросы (лимит)", value=h("x-ratelimit-limit-requests"), inline=True)
+    embed.add_field(name="Запросы (осталось)", value=h("x-ratelimit-remaining-requests"), inline=True)
+    embed.add_field(name="Сброс запросов", value=h("x-ratelimit-reset-requests"), inline=True)
+    embed.add_field(name="Токены (лимит)", value=h("x-ratelimit-limit-tokens"), inline=True)
+    embed.add_field(name="Токены (осталось)", value=h("x-ratelimit-remaining-tokens"), inline=True)
+    embed.add_field(name="Сброс токенов", value=h("x-ratelimit-reset-tokens"), inline=True)
+
+    await interaction.followup.send(embed=embed)
+
+
 # Фиктивный веб-сервер для Render
 app = Flask(__name__)
 
