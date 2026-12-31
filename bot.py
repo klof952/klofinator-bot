@@ -24,7 +24,7 @@ tree = app_commands.CommandTree(client)
 # Ключи
 GROQ_API_KEY = os.environ["GROQ_API_KEY"]
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
-DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
+DISCORD_TOKEN = os.environ["DISCORD_TOKEN_1"]
 
 # Модели
 GROQ_MODEL = "qwen/qwen3.8-27b"
@@ -586,21 +586,21 @@ async def limit_info(interaction: discord.Interaction):
     await interaction.followup.send(embed=embed)
 
 
-# Фиктивный веб-сервер для Render
-app = Flask(__name__)
-
-
-@app.route("/")
-def home():
-    return "Клофинатор жив!"
-
-
-def run_flask():
-    app.run(host="0.0.0.0", port=10000)
-
-
-threading.Thread(target=run_flask, daemon=True).start()
+# # Фиктивный веб-сервер для Render
+# app = Flask(__name__)
+# 
+# 
+# @app.route("/")
+# def home():
+#     return "Клофинатор жив!"
+# 
+# 
+# def run_flask():
+#     app.run(host="0.0.0.0", port=10000)
+# 
+# 
+# threading.Thread(target=run_flask, daemon=True).start()
 
 
 # Запуск бота
-client.run(DISCORD_TOKEN)
+# client.run(DISCORD_TOKEN)  # запуск через main.py
