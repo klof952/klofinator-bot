@@ -295,13 +295,21 @@ async def call_gemini_vision(image_base64, content_type):
 
 
 def format_api_error(exc):
+    import logging
+    logger = logging.getLogger("klofinator")
+    logger.error(f"API error: {exc}")
+
     text = str(exc)
     if "429" in text:
         if "free-models-per-day" in text:
             hours, minutes = get_time_until_reset()
             return f"Я сегодня устал, приходи через {hours} ч {minutes} мин."
         return "Погоди, мозги закипели. Повтори ещё раз."
-    return f"Бля, чёт я завис. Ошибка: {text[:200]}"
+    if "timeout" in text.lower() or "timed out" in text.lower():
+        return "Чёт я затупил, подумал слишком долго. Попробуй ещё раз."
+    if "503" in text or "Service Unavailable" in text:
+        return "Сейчас я чёт перегружен. Попробуй через минутку."
+    return "Бля, чёт я завис. Попробуй ещё раз."
 
 
 # Кнопка "Продолжить"
@@ -547,7 +555,7 @@ async def what_is(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Я **Клофинатор** — кручу слоты, смотрю картинки, вызываю на дуэли и просто общаюсь за жизнь. "
         "Пингани меня `@Клофинатор` с любым вопросом — отвечу.\n\n"
-        "**Шо я умею:**\n"
+        "**Что я умею:**\n"
         "`/однорукий_вирго` — слот-автомат\n"
         "`/дуэль @юзер` — дуэль на слотах\n"
         "`/смотри` — показать картинку, погляжу\n"
