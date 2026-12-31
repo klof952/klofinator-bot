@@ -336,6 +336,7 @@ class ContinueView(discord.ui.View):
         try:
             data = await call_gemini_chat(next_history)
             answer = data["choices"][0]["message"]["content"]
+            answer = answer[:1990] + ("..." if len(answer) > 1990 else "")
             next_history.append({"role": "assistant", "content": answer})
             view = ContinueView(next_history, self.continues_left - 1)
             await interaction.followup.send(answer, view=view)
@@ -398,6 +399,7 @@ async def on_message(message):
                 data = await call_gemini_chat(history)
                 answer = data["choices"][0]["message"]["content"]
                 client.last_messages[user_id] = answer
+                answer = answer[:1990] + ("..." if len(answer) > 1990 else "")
                 history.append({"role": "assistant", "content": answer})
                 view = ContinueView(history, MAX_CONTINUES)
                 await message.reply(answer, view=view)
